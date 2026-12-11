@@ -35,11 +35,7 @@ impl Locale {
     pub fn from_request(request: &Request) -> Self {
         query_param(request, "locale")
             .map(|value| Self::from_tag(&value))
-            .or_else(|| {
-                request
-                    .header("accept-language")
-                    .map(Self::from_tag)
-            })
+            .or_else(|| request.header("accept-language").map(Self::from_tag))
             .unwrap_or_default()
     }
 
@@ -59,8 +55,12 @@ pub fn message(locale: Locale, key: &'static str) -> &'static str {
 
 fn indonesian(key: &'static str) -> &'static str {
     match key {
-        "disclaimer_health" => "Ringkasan skrining ini bukan diagnosis medis dan tidak menggantikan pemeriksaan dokter.",
-        "disclaimer_symptoms" => "Hasil ini adalah skrining edukatif, bukan diagnosis medis. Segera hubungi layanan darurat bila gejala berat atau memburuk.",
+        "disclaimer_health" => {
+            "Ringkasan skrining ini bukan diagnosis medis dan tidak menggantikan pemeriksaan dokter."
+        }
+        "disclaimer_symptoms" => {
+            "Hasil ini adalah skrining edukatif, bukan diagnosis medis. Segera hubungi layanan darurat bila gejala berat atau memburuk."
+        }
         "not_measured" => "Belum diukur",
         "screening_only" => "Hasil ini hanya skrining edukasional, bukan diagnosis.",
         "consult" => "Konsultasikan hasil dengan tenaga kesehatan.",
@@ -69,14 +69,22 @@ fn indonesian(key: &'static str) -> &'static str {
         "urgency_urgent" => "Periksa ke dokter hari ini",
         "urgency_consult_doctor" => "Jadwalkan konsultasi dokter",
         "urgency_self_care" => "Istirahat & pantau di rumah",
+        "validation_choose_symptom" => "Pilih minimal satu gejala.",
+        "validation_unknown_symptom" => "Gejala tidak dikenal",
+        "validation_duration_range" => "Durasi harus antara 0 dan 365 hari.",
+        "validation_severity_values" => "Severity harus mild, moderate, atau severe.",
         _ => key,
     }
 }
 
 fn english(key: &'static str) -> &'static str {
     match key {
-        "disclaimer_health" => "This screening summary is not a medical diagnosis and does not replace a professional examination.",
-        "disclaimer_symptoms" => "This result is educational screening, not a medical diagnosis. Seek emergency help immediately if symptoms are severe or worsening.",
+        "disclaimer_health" => {
+            "This screening summary is not a medical diagnosis and does not replace a professional examination."
+        }
+        "disclaimer_symptoms" => {
+            "This result is educational screening, not a medical diagnosis. Seek emergency help immediately if symptoms are severe or worsening."
+        }
         "not_measured" => "Not measured",
         "screening_only" => "This result is educational screening, not a diagnosis.",
         "consult" => "Discuss these results with a qualified healthcare professional.",
@@ -85,6 +93,10 @@ fn english(key: &'static str) -> &'static str {
         "urgency_urgent" => "See a doctor today",
         "urgency_consult_doctor" => "Schedule a doctor consultation",
         "urgency_self_care" => "Rest & monitor at home",
+        "validation_choose_symptom" => "Choose at least one symptom.",
+        "validation_unknown_symptom" => "Unknown symptom",
+        "validation_duration_range" => "Duration must be between 0 and 365 days.",
+        "validation_severity_values" => "Severity must be mild, moderate, or severe.",
         _ => key,
     }
 }

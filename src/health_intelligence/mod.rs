@@ -144,13 +144,21 @@ fn glucose_label(category: &str, locale: Locale) -> &'static str {
     }
 }
 
-fn zone_purpose(key: &str, locale: Locale) -> &'static str {
+fn zone_purpose(key: &'static str, locale: Locale) -> &'static str {
     match key {
         "recovery_warmup" => tr(locale, "Pemulihan dan pemanasan", "Recovery and warm-up"),
-        "aerobic_base" => tr(locale, "Basis aerobik dan pembakaran lemak", "Aerobic base and fat burning"),
+        "aerobic_base" => tr(
+            locale,
+            "Basis aerobik dan pembakaran lemak",
+            "Aerobic base and fat burning",
+        ),
         "tempo_endurance" => tr(locale, "Tempo dan daya tahan", "Tempo and endurance"),
         "threshold_intervals" => tr(locale, "Interval ambang", "Threshold intervals"),
-        "maximum_effort" => tr(locale, "Usaha maksimal, semburan singkat", "Maximum effort, short bursts"),
+        "maximum_effort" => tr(
+            locale,
+            "Usaha maksimal, semburan singkat",
+            "Maximum effort, short bursts",
+        ),
         _ => key,
     }
 }
@@ -231,8 +239,7 @@ pub fn assess_health_in(profile: &Profile, vitals: &Vitals, locale: Locale) -> H
 
     // Heart & vessels.
     let heart_warning = bp_category == "crisis" || heart_status == "high" || bp_category == "stage_2";
-    let heart_attention =
-        bp_category == "stage_1" || bp_category == "elevated" || heart_status == "elevated";
+    let heart_attention = bp_category == "stage_1" || bp_category == "elevated" || heart_status == "elevated";
     systems.push(SystemStatus {
         system: t(locale, "Kardiovaskular", "Cardiovascular"),
         organ: t(locale, "Jantung & pembuluh darah", "Heart & blood vessels"),
@@ -244,7 +251,11 @@ pub fn assess_health_in(profile: &Profile, vitals: &Vitals, locale: Locale) -> H
             "good".to_string()
         },
         signals: vec![
-            format!("{}: {}", tr(locale, "Denyut nadi", "Heart rate"), measured_bpm(vitals.heart_rate, locale)),
+            format!(
+                "{}: {}",
+                tr(locale, "Denyut nadi", "Heart rate"),
+                measured_bpm(vitals.heart_rate, locale)
+            ),
             format!(
                 "{}: {}",
                 tr(locale, "Denyut istirahat", "Resting heart rate"),
@@ -424,11 +435,7 @@ pub fn assess_health_in(profile: &Profile, vitals: &Vitals, locale: Locale) -> H
     if bmi_category == "overweight" || bmi_category == "obese" {
         recommendations.push(format!(
             "{} {ideal_min:.0}-{ideal_max:.0} kg.",
-            tr(
-                locale,
-                "Targetkan berat menuju",
-                "Gradually target a weight of"
-            )
+            tr(locale, "Targetkan berat menuju", "Gradually target a weight of")
         ));
     } else if bmi_category == "underweight" {
         recommendations.push(format!(

@@ -10,7 +10,7 @@ use crate::health_intelligence::vitals::{Profile, Vitals};
 use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp};
-use crate::localization::Locale;
+use crate::localization::{Locale, message};
 
 fn age_from(birth_date: Option<String>) -> i32 {
     birth_date
@@ -129,7 +129,8 @@ pub async fn symptom_catalog(request: Request) -> Response {
     if let Err(response) = authenticate(&request).await {
         return response;
     }
-    let items: Vec<serde_json::Value> = symptoms::catalog()
+    let locale = Locale::from_request(&request);
+    let items: Vec<serde_json::Value> = symptoms::catalog_in(locale)
         .into_iter()
         .map(|symptom| {
             json!({
@@ -141,7 +142,7 @@ pub async fn symptom_catalog(request: Request) -> Response {
             })
         })
         .collect();
-    api::ok(json!({ "items": items }))
+    api::ok(json!({ "items": items, "locale": locale.code() }))
 }
 
 pub async fn check_symptoms(request: Request) -> Response {
@@ -156,22 +157,27 @@ pub async fn check_symptoms(request: Request) -> Response {
         Ok(input) => input,
         Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
     };
+    let locale = Locale::from_request(&request);
 
     if input.symptom_ids.is_empty() {
-        return api::validation_error("symptomIds", "Pilih minimal satu gejala.", request_id);
+        return api::validation_error("symptomIds", message(locale, "validation_choose_symptom"), request_id);
     }
     if let Some(unknown) = input.symptom_ids.iter().find(|id| symptoms::find_symptom(id).is_none()) {
-        return api::validation_error("symptomIds", format!("Gejala tidak dikenal: {unknown}"), request_id);
+        return api::validation_error(
+            "symptomIds",
+            format!("{}: {unknown}", message(locale, "validation_unknown_symptom")),
+            request_id,
+        );
     }
     if !(0..=365).contains(&input.duration_days) {
-        return api::validation_error("durationDays", "Durasi harus antara 0 dan 365 hari.", request_id);
+        return api::validation_error("durationDays", message(locale, "validation_duration_range"), request_id);
     }
     let severity = input.severity.to_lowercase();
     if !severity.is_empty() && !["mild", "moderate", "severe"].contains(&severity.as_str()) {
-        return api::validation_error("severity", "Severity harus mild, moderate, atau severe.", request_id);
+        return api::validation_error("severity", message(locale, "validation_severity_values"), request_id);
     }
 
-    let result = symptoms::assess(&input);
+    let result = symptoms::assess_in(&input, locale);
     let conn = match default_connection().await {
         Ok(conn) => conn,
         Err(err) => return api::db_error(err, request_id),

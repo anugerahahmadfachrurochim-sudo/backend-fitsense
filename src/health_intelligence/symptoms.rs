@@ -535,14 +535,14 @@ pub fn assess_in(input: &SymptomInput, locale: Locale) -> SymptomAssessment {
             }
             Some(ConditionMatch {
                 id: condition.id.to_string(),
-                name: condition.name.to_string(),
+                name: condition_name(condition.id, locale).to_string(),
                 match_percent: percent.round() as i32,
                 severity: condition.severity.to_string(),
                 matched_symptoms: matched
                     .iter()
-                    .filter_map(|(id, _)| find_symptom(id).map(|symptom| symptom.label.to_string()))
+                    .filter_map(|(id, _)| find_symptom(id).map(|symptom| symptom_label(symptom, locale).to_string()))
                     .collect(),
-                note: condition.note.to_string(),
+                note: condition_note(condition.id, locale).to_string(),
             })
         })
         .collect();
@@ -552,55 +552,95 @@ pub fn assess_in(input: &SymptomInput, locale: Locale) -> SymptomAssessment {
     let red_flags: Vec<String> = selected
         .iter()
         .filter(|symptom| symptom.red_flag)
-        .map(|symptom| symptom.label.to_string())
+        .map(|symptom| symptom_label(symptom, locale).to_string())
         .collect();
 
     let severity = input.severity.to_lowercase();
     let top = matches.first().map(|item| item.match_percent).unwrap_or(0);
-    let (urgency, urgency_label) = if !red_flags.is_empty() {
-        ("emergency", "Segera cari bantuan darurat")
+    let (urgency, urgency_key) = if !red_flags.is_empty() {
+        ("emergency", "urgency_emergency")
     } else if severity == "severe" && top >= 50 {
-        ("urgent", "Periksa ke dokter hari ini")
+        ("urgent", "urgency_urgent")
     } else if top >= 60 || input.duration_days >= 7 {
-        ("consult_doctor", "Jadwalkan konsultasi dokter")
+        ("consult_doctor", "urgency_consult_doctor")
     } else {
-        ("self_care", "Istirahat & pantau di rumah")
+        ("self_care", "urgency_self_care")
     };
+    let urgency_label = message(locale, urgency_key);
 
     let mut recommendations = Vec::new();
     match urgency {
         "emergency" => {
-            recommendations.push("Hubungi layanan darurat atau segera ke IGD terdekat.".to_string());
-            recommendations.push("Jangan mengemudi sendiri; minta bantuan orang lain.".to_string());
+            recommendations.push(t(
+                locale,
+                "Hubungi layanan darurat atau segera ke IGD terdekat.",
+                "Call emergency services or go to the nearest emergency department.",
+            ));
+            recommendations.push(t(
+                locale,
+                "Jangan mengemudi sendiri; minta bantuan orang lain.",
+                "Do not drive yourself; ask someone else for help.",
+            ));
         }
         "urgent" => {
-            recommendations.push("Periksa ke dokter atau klinik hari ini.".to_string());
-            recommendations.push("Batasi aktivitas berat sampai dievaluasi.".to_string());
+            recommendations.push(t(
+                locale,
+                "Periksa ke dokter atau klinik hari ini.",
+                "See a doctor or clinic today.",
+            ));
+            recommendations.push(t(
+                locale,
+                "Batasi aktivitas berat sampai dievaluasi.",
+                "Limit strenuous activity until evaluated.",
+            ));
         }
         "consult_doctor" => {
-            recommendations.push("Buat janji konsultasi dalam 1-3 hari.".to_string());
-            recommendations.push("Catat gejala, durasi, dan obat yang sudah diminum.".to_string());
+            recommendations.push(t(
+                locale,
+                "Buat janji konsultasi dalam 1-3 hari.",
+                "Book a consultation within 1-3 days.",
+            ));
+            recommendations.push(t(
+                locale,
+                "Catat gejala, durasi, dan obat yang sudah diminum.",
+                "Note your symptoms, duration, and any medication taken.",
+            ));
         }
         _ => {
-            recommendations.push("Istirahat cukup, minum air, dan pantau gejala.".to_string());
-            recommendations.push("Cari bantuan bila gejala memburuk atau muncul tanda bahaya.".to_string());
+            recommendations.push(t(
+                locale,
+                "Istirahat cukup, minum air, dan pantau gejala.",
+                "Rest well, drink water, and monitor symptoms.",
+            ));
+            recommendations.push(t(
+                locale,
+                "Cari bantuan bila gejala memburuk atau muncul tanda bahaya.",
+                "Seek help if symptoms worsen or danger signs appear.",
+            ));
         }
     }
-    recommendations.push("Ukur denyut nadi dan tekanan darah bila memiliki alat.".to_string());
+    recommendations.push(t(
+        locale,
+        "Ukur denyut nadi dan tekanan darah bila memiliki alat.",
+        "Measure your pulse and blood pressure if you have the equipment.",
+    ));
 
     let mut systems: Vec<BodySystemSummary> = Vec::new();
     for symptom in &selected {
-        match systems.iter_mut().find(|summary| summary.system == symptom.system) {
+        let system = system_label(symptom.system, locale);
+        let organ = organ_label(symptom.organ, locale);
+        let label = symptom_label(symptom, locale);
+        match systems.iter_mut().find(|summary| summary.system == system) {
             Some(summary) => {
-                if !summary.organs.contains(&symptom.organ.to_string()) {
-                    summary.organs.push(symptom.organ.to_string());
+                if !summary.organs.contains(&organ.to_string()) {
+                    summary.organs.push(organ.to_string());
                 }
-                summary.symptoms.push(symptom.label.to_string());
+                summary.symptoms.push(label.to_string());
             }
             None => systems.push(BodySystemSummary {
-                system: symptom.system.to_string(),
-                organs: vec![symptom.organ.to_string()],
-                symptoms: vec![symptom.label.to_string()],
+                system: system.to_string(),
+                organs: vec![organ.to_string()],
+                symptoms: vec![label.to_string()],
             }),
         }
     }
@@ -613,7 +653,143 @@ pub fn assess_in(input: &SymptomInput, locale: Locale) -> SymptomAssessment {
         red_flags,
         recommendations,
         model_version: MODEL_VERSION.to_string(),
-        disclaimer: DISCLAIMER.to_string(),
+        disclaimer: message(locale, "disclaimer_symptoms").to_string(),
+    }
+}
+
+fn t(locale: Locale, id: &'static str, en: &'static str) -> String {
+    match locale {
+        Locale::Id => id,
+        Locale::En => en,
+    }
+    .to_string()
+}
+
+fn symptom_label(symptom: &Symptom, locale: Locale) -> &'static str {
+    match (symptom.id, locale) {
+        (_, Locale::Id) => symptom.label,
+        ("fever", Locale::En) => "Fever",
+        ("fatigue", Locale::En) => "Fatigue",
+        ("headache", Locale::En) => "Headache",
+        ("dizziness", Locale::En) => "Dizziness",
+        ("confusion", Locale::En) => "Confusion",
+        ("seizure", Locale::En) => "Seizure",
+        ("vision_changes", Locale::En) => "Vision changes",
+        ("numbness", Locale::En) => "Numbness / tingling",
+        ("chest_pain", Locale::En) => "Chest pain",
+        ("palpitations", Locale::En) => "Palpitations",
+        ("shortness_of_breath", Locale::En) => "Shortness of breath",
+        ("fainting", Locale::En) => "Fainting",
+        ("leg_swelling", Locale::En) => "Leg swelling",
+        ("cough", Locale::En) => "Cough",
+        ("sore_throat", Locale::En) => "Sore throat",
+        ("runny_nose", Locale::En) => "Runny nose",
+        ("wheezing", Locale::En) => "Wheezing",
+        ("nausea", Locale::En) => "Nausea",
+        ("vomiting", Locale::En) => "Vomiting",
+        ("diarrhea", Locale::En) => "Diarrhea",
+        ("constipation", Locale::En) => "Constipation",
+        ("abdominal_pain", Locale::En) => "Abdominal pain",
+        ("joint_pain", Locale::En) => "Joint pain",
+        ("back_pain", Locale::En) => "Back pain",
+        ("muscle_weakness", Locale::En) => "Muscle weakness",
+        ("rash", Locale::En) => "Rash",
+        ("itching", Locale::En) => "Itching",
+        ("burning_urination", Locale::En) => "Burning when urinating",
+        ("frequent_urination", Locale::En) => "Frequent urination",
+        ("excessive_thirst", Locale::En) => "Excessive thirst",
+        ("weight_loss", Locale::En) => "Weight loss",
+        ("slow_healing", Locale::En) => "Slow-healing wounds",
+        ("anxiety", Locale::En) => "Anxiety",
+        ("insomnia", Locale::En) => "Insomnia",
+        _ => symptom.label,
+    }
+}
+
+fn system_label(system: &'static str, locale: Locale) -> &'static str {
+    match (system, locale) {
+        (_, Locale::Id) => system,
+        ("Imun", Locale::En) => "Immune",
+        ("Umum", Locale::En) => "General",
+        ("Saraf", Locale::En) => "Nervous",
+        ("Kardiovaskular", Locale::En) => "Cardiovascular",
+        ("Pernapasan", Locale::En) => "Respiratory",
+        ("Pencernaan", Locale::En) => "Digestive",
+        ("Muskuloskeletal", Locale::En) => "Musculoskeletal",
+        ("Kulit", Locale::En) => "Skin",
+        ("Urinaria", Locale::En) => "Urinary",
+        ("Endokrin", Locale::En) => "Endocrine",
+        ("Mental", Locale::En) => "Mental",
+        _ => system,
+    }
+}
+
+fn organ_label(organ: &'static str, locale: Locale) -> &'static str {
+    match (organ, locale) {
+        (_, Locale::Id) => organ,
+        ("Sistem imun", Locale::En) => "Immune system",
+        ("Seluruh tubuh", Locale::En) => "Whole body",
+        ("Otak", Locale::En) => "Brain",
+        ("Otak & telinga dalam", Locale::En) => "Brain & inner ear",
+        ("Mata", Locale::En) => "Eyes",
+        ("Jantung", Locale::En) => "Heart",
+        ("Paru-paru", Locale::En) => "Lungs",
+        ("Jantung & otak", Locale::En) => "Heart & brain",
+        ("Jantung & ginjal", Locale::En) => "Heart & kidneys",
+        ("Tenggorokan", Locale::En) => "Throat",
+        ("Hidung", Locale::En) => "Nose",
+        ("Lambung", Locale::En) => "Stomach",
+        ("Usus", Locale::En) => "Intestines",
+        ("Perut", Locale::En) => "Abdomen",
+        ("Sendi", Locale::En) => "Joints",
+        ("Tulang belakang", Locale::En) => "Spine",
+        ("Otot", Locale::En) => "Muscles",
+        ("Kulit", Locale::En) => "Skin",
+        ("Kandung kemih", Locale::En) => "Bladder",
+        ("Ginjal & kandung kemih", Locale::En) => "Kidneys & bladder",
+        ("Pankreas & ginjal", Locale::En) => "Pancreas & kidneys",
+        ("Metabolisme", Locale::En) => "Metabolism",
+        _ => organ,
+    }
+}
+
+fn condition_name(id: &'static str, locale: Locale) -> &'static str {
+    match (id, locale) {
+        (_, Locale::Id) => CONDITIONS.iter().find(|c| c.id == id).map(|c| c.name).unwrap_or(id),
+        ("influenza", Locale::En) => "Influenza",
+        ("common_cold", Locale::En) => "Common cold",
+        ("acute_coronary", Locale::En) => "Acute cardiac concern",
+        ("gastroenteritis", Locale::En) => "Gastroenteritis",
+        ("migraine", Locale::En) => "Migraine",
+        ("hypertensive_symptoms", Locale::En) => "High blood pressure symptoms",
+        ("anemia", Locale::En) => "Anemia",
+        ("anxiety_disorder", Locale::En) => "Anxiety",
+        ("uti", Locale::En) => "Urinary tract infection",
+        ("muscle_strain", Locale::En) => "Muscle strain",
+        ("dehydration", Locale::En) => "Dehydration",
+        ("diabetes_concern", Locale::En) => "Possible metabolic / blood-sugar concern",
+        ("asthma_like", Locale::En) => "Airway concern",
+        _ => id,
+    }
+}
+
+fn condition_note(id: &'static str, locale: Locale) -> &'static str {
+    match (id, locale) {
+        (_, Locale::Id) => CONDITIONS.iter().find(|c| c.id == id).map(|c| c.note).unwrap_or(id),
+        ("influenza", Locale::En) => "Viral infection; usually improves in 1-2 weeks with rest.",
+        ("common_cold", Locale::En) => "A mild cold often resolves on its own within days.",
+        ("acute_coronary", Locale::En) => "Chest pain with breathlessness or fainting needs emergency care.",
+        ("gastroenteritis", Locale::En) => "Stay hydrated; watch for signs of dehydration.",
+        ("migraine", Locale::En) => "Throbbing headache, sometimes with nausea and light sensitivity.",
+        ("hypertensive_symptoms", Locale::En) => "High blood pressure often has no symptoms; measure regularly.",
+        ("anemia", Locale::En) => "Fatigue, dizziness and mild breathlessness warrant a blood test.",
+        ("anxiety_disorder", Locale::En) => "Anxiety with palpitations can ease with relaxation techniques.",
+        ("uti", Locale::En) => "Burning urination with increased frequency needs evaluation.",
+        ("muscle_strain", Locale::En) => "Rest the sore area, then move it gently.",
+        ("dehydration", Locale::En) => "Drink water gradually; watch for severe dizziness or infrequent urination.",
+        ("diabetes_concern", Locale::En) => "Excessive thirst and frequent urination warrant a blood-sugar check.",
+        ("asthma_like", Locale::En) => "Wheezing and recurring cough warrant a lung-function evaluation.",
+        _ => id,
     }
 }
 
