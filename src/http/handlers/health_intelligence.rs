@@ -4,12 +4,13 @@ use laravel::time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::health_intelligence::assess_health;
+use crate::health_intelligence::assess_health_in;
 use crate::health_intelligence::symptoms::{self, SymptomInput};
 use crate::health_intelligence::vitals::{Profile, Vitals};
 use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp};
+use crate::localization::Locale;
 
 fn age_from(birth_date: Option<String>) -> i32 {
     birth_date
@@ -120,7 +121,8 @@ pub async fn assessment(request: Request) -> Response {
         profile.weight_kg = weight;
     }
 
-    api::ok(assess_health(&profile, &vitals))
+    let locale = Locale::from_request(&request);
+    api::ok(assess_health_in(&profile, &vitals, locale))
 }
 
 pub async fn symptom_catalog(request: Request) -> Response {

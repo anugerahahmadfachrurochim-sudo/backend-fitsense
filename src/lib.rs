@@ -5,6 +5,7 @@ pub mod events;
 pub mod health_intelligence;
 pub mod http;
 pub mod listeners;
+pub mod localization;
 pub mod models;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]

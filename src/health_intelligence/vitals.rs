@@ -56,15 +56,16 @@ pub fn max_heart_rate(age: i32) -> i32 {
     (220 - age.clamp(0, 120)).max(100)
 }
 
-/// Five Karvonen zones from resting and maximum heart rate.
+/// Five Karvonen zones from resting and maximum heart rate. The purpose is a
+/// stable key that the presentation layer localizes.
 pub fn heart_rate_zones(max_hr: i32, resting_hr: i32) -> Vec<(String, i32, i32, &'static str)> {
     let reserve = (max_hr - resting_hr).max(1) as f64;
     [
-        ("Zone 1", 0.50, 0.60, "Recovery and warm-up"),
-        ("Zone 2", 0.60, 0.70, "Aerobic base and fat burning"),
-        ("Zone 3", 0.70, 0.80, "Tempo and endurance"),
-        ("Zone 4", 0.80, 0.90, "Threshold intervals"),
-        ("Zone 5", 0.90, 1.00, "Maximum effort, short bursts"),
+        ("Zone 1", 0.50, 0.60, "recovery_warmup"),
+        ("Zone 2", 0.60, 0.70, "aerobic_base"),
+        ("Zone 3", 0.70, 0.80, "tempo_endurance"),
+        ("Zone 4", 0.80, 0.90, "threshold_intervals"),
+        ("Zone 5", 0.90, 1.00, "maximum_effort"),
     ]
     .into_iter()
     .map(|(name, low, high, purpose)| {

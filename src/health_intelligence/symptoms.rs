@@ -4,6 +4,8 @@
 
 use serde::Serialize;
 
+use crate::localization::{Locale, message};
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Symptom {
@@ -478,11 +480,30 @@ pub fn catalog() -> Vec<Symptom> {
     SYMPTOMS.to_vec()
 }
 
+/// Catalog with display labels resolved for the requested locale. Stable ids
+/// never change.
+pub fn catalog_in(locale: Locale) -> Vec<Symptom> {
+    SYMPTOMS
+        .iter()
+        .map(|symptom| {
+            let mut item = symptom.clone();
+            item.label = symptom_label(symptom, locale);
+            item.system = system_label(symptom.system, locale);
+            item.organ = organ_label(symptom.organ, locale);
+            item
+        })
+        .collect()
+}
+
 pub fn find_symptom(id: &str) -> Option<&'static Symptom> {
     SYMPTOMS.iter().find(|symptom| symptom.id == id)
 }
 
 pub fn assess(input: &SymptomInput) -> SymptomAssessment {
+    assess_in(input, Locale::Id)
+}
+
+pub fn assess_in(input: &SymptomInput, locale: Locale) -> SymptomAssessment {
     let selected: Vec<&Symptom> = input
         .symptom_ids
         .iter()
