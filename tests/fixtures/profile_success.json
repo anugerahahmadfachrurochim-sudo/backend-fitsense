@@ -1,0 +1,21 @@
+{
+    "uid": "firebase-uid-example",
+    "email": "user@example.com",
+    "emailVerified": true,
+    "firstName": "Anugerah",
+    "middleName": "Ahmad",
+    "lastName": "Fachrurrochim",
+    "fullName": "Anugerah Ahmad Fachrurrochim",
+    "username": "anugerah",
+    "birthPlace": "Jakarta",
+    "birthDate": "2000-01-01",
+    "gender": "male",
+    "heightCm": 170.0,
+    "weightKg": 65.0,
+    "activityLevel": "moderate",
+    "goal": "general_health",
+    "locale": "id",
+    "units": "metric",
+    "bio": "Active lifestyle",
+    "profileCompletion": 100
+}

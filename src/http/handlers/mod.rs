@@ -1,0 +1,14 @@
+pub mod activity;
+pub mod body;
+pub mod goals;
+pub mod health;
+pub mod health_intelligence;
+pub mod home;
+pub mod insights;
+pub mod integrations;
+pub mod intelligence;
+pub mod nutrition;
+pub mod profile;
+pub mod progress;
+pub mod welcome;
+pub mod workout;

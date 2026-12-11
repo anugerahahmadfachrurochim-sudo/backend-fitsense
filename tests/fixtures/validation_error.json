@@ -1,0 +1,8 @@
+{
+    "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Height must be between 80 and 250 cm.",
+        "field": "heightCm",
+        "requestId": "req_example_validation"
+    }
+}
