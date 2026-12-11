@@ -11,6 +11,7 @@ use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp};
 use crate::localization::{Locale, message};
+use crate::models::intelligence::{DataQuality, IntelligenceResult, IntelligenceStatus};
 
 fn age_from(birth_date: Option<String>) -> i32 {
     birth_date
@@ -123,6 +124,121 @@ pub async fn assessment(request: Request) -> Response {
 
     let locale = Locale::from_request(&request);
     api::ok(assess_health_in(&profile, &vitals, locale))
+}
+
+/// Wrap the deterministic screening in the shared intelligence envelope so
+/// clients receive status, confidence, quality, provenance and safety keys.
+fn screening_envelope(profile: &Profile, vitals: &Vitals, locale: Locale) -> IntelligenceResult {
+    let assessment = assess_health_in(profile, vitals, locale);
+    let measured = [
+        vitals.heart_rate,
+        vitals.resting_heart_rate,
+        vitals.systolic,
+        vitals.diastolic,
+        vitals.blood_glucose,
+        vitals.oxygen_saturation,
+        vitals.body_temperature,
+        vitals.weight_kg,
+    ]
+    .into_iter()
+    .filter(|value| value.is_some())
+    .count();
+
+    let status = if measured == 0 {
+        IntelligenceStatus::InsufficientData
+    } else {
+        IntelligenceStatus::Ok
+    };
+    let data_quality = if measured >= 3 {
+        DataQuality::High
+    } else if measured >= 1 {
+        DataQuality::Medium
+    } else {
+        DataQuality::Insufficient
+    };
+    let confidence = if measured >= 3 {
+        0.8
+    } else if measured >= 1 {
+        0.55
+    } else {
+        0.0
+    };
+
+    let mut sources: Vec<String> = Vec::new();
+    if vitals.heart_rate.is_some()
+        || vitals.resting_heart_rate.is_some()
+        || vitals.systolic.is_some()
+        || vitals.diastolic.is_some()
+        || vitals.blood_glucose.is_some()
+        || vitals.oxygen_saturation.is_some()
+        || vitals.body_temperature.is_some()
+    {
+        sources.push("manual".to_string());
+    }
+    if vitals.weight_kg.is_some() {
+        sources.push("body_metrics".to_string());
+    }
+    if vitals.weekly_active_minutes > 0 {
+        sources.push("activity".to_string());
+    }
+
+    let mut safety_flag_keys: Vec<String> = Vec::new();
+    let urgent = assessment.blood_pressure.category == "crisis"
+        || assessment.oxygen_saturation.status == "critical"
+        || assessment.blood_glucose.category == "very_high"
+        || assessment.body_temperature.status == "critical";
+    if urgent {
+        safety_flag_keys.push("safety_urgent_consultation".to_string());
+    }
+
+    IntelligenceResult {
+        result: serde_json::to_value(&assessment).unwrap_or_else(|_| json!({})),
+        status,
+        confidence,
+        data_quality,
+        sources,
+        observed_at: None,
+        generated_at: chrono::Utc::now().to_rfc3339(),
+        model_version: Some(assessment.model_version.clone()),
+        rule_version: Some("health-rules-v1".to_string()),
+        explanation_keys: vec!["explanation_deterministic_rules".to_string()],
+        limitation_keys: vec![
+            "limitation_screening_not_diagnosis".to_string(),
+            "limitation_organ_systems_inferred".to_string(),
+            "limitation_user_supplied_data".to_string(),
+        ],
+        safety_flag_keys,
+    }
+}
+
+pub async fn screening(request: Request) -> Response {
+    let claims = match authenticate(&request).await {
+        Ok(claims) => claims,
+        Err(response) => return response,
+    };
+    let request_id = request.id().map(str::to_string);
+    let request_id = request_id.as_deref();
+    let uid = require_uid(&claims);
+    let conn = match default_connection().await {
+        Ok(conn) => conn,
+        Err(err) => return api::db_error(err, request_id),
+    };
+
+    let mut profile = match load_profile(&conn, &uid).await {
+        Ok(profile) => profile,
+        Err(()) => return api::not_found("user not found", request_id),
+    };
+    let vitals = load_vitals(&conn, &uid).await;
+    if let Some(weight) = vitals.weight_kg {
+        profile.weight_kg = weight;
+    }
+
+    let locale = Locale::from_request(&request);
+    let envelope = screening_envelope(&profile, &vitals, locale);
+    if let Err(err) = envelope.validate() {
+        return api::server_error(err, request_id);
+    }
+    api::ok(envelope)
 }
 
 pub async fn symptom_catalog(request: Request) -> Response {
@@ -252,4 +368,62 @@ pub async fn symptom_history(request: Request) -> Response {
         .collect();
 
     api::ok(json!({ "items": items }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile() -> Profile {
+        Profile {
+            age: 30,
+            gender: "male".to_string(),
+            height_cm: 175.0,
+            weight_kg: 80.0,
+            activity_level: "moderate".to_string(),
+        }
+    }
+
+    fn vitals() -> Vitals {
+        Vitals {
+            heart_rate: Some(78.0),
+            resting_heart_rate: Some(62.0),
+            systolic: Some(185.0),
+            diastolic: Some(125.0),
+            blood_glucose: Some(95.0),
+            oxygen_saturation: Some(98.0),
+            weekly_active_minutes: 120,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn screening_envelope_is_valid_and_carries_safety_metadata() {
+        let envelope = screening_envelope(&profile(), &vitals(), Locale::Id);
+        assert_eq!(envelope.validate(), Ok(()));
+        assert_eq!(envelope.status, IntelligenceStatus::Ok);
+        assert_eq!(envelope.data_quality, DataQuality::High);
+        assert_eq!(envelope.confidence, 0.8);
+        assert!(
+            envelope
+                .safety_flag_keys
+                .contains(&"safety_urgent_consultation".to_string())
+        );
+        assert_eq!(envelope.rule_version.as_deref(), Some("health-rules-v1"));
+        assert!(
+            envelope
+                .limitation_keys
+                .iter()
+                .any(|key| key == "limitation_organ_systems_inferred")
+        );
+    }
+
+    #[test]
+    fn empty_vitals_abstain_without_inventing_a_result() {
+        let envelope = screening_envelope(&profile(), &Vitals::default(), Locale::En);
+        assert_eq!(envelope.status, IntelligenceStatus::InsufficientData);
+        assert_eq!(envelope.data_quality, DataQuality::Insufficient);
+        assert_eq!(envelope.confidence, 0.0);
+        assert!(envelope.safety_flag_keys.is_empty());
+    }
 }

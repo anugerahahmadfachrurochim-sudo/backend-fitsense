@@ -143,3 +143,35 @@ diagnosis, direct organ examination, treatment decision, or substitute for
 professional medical care. Organ-system fields describe signals inferred from
 the supplied observations only.
 
+
+## Intelligence endpoints
+
+`GET /api/v1/intelligence/health/screening`
+
+Returns the shared intelligence envelope around the deterministic health
+screening:
+
+```json
+{
+  "result": {},
+  "status": "ok|insufficient_data|stale|invalid|error",
+  "confidence": 0.0,
+  "dataQuality": "high|medium|low|insufficient",
+  "sources": [],
+  "observedAt": null,
+  "generatedAt": "ISO-8601",
+  "modelVersion": "health-rules-v1",
+  "ruleVersion": "health-rules-v1",
+  "explanationKeys": [],
+  "limitationKeys": [],
+  "safetyFlagKeys": []
+}
+```
+
+`POST /api/v1/intelligence/activity/predict`
+
+Accepts `activityKind` plus optional `averageHeartRate`, `source`, and
+`observedAt`, and returns the same envelope for fitness activity output.
+
+Requests may send `?locale=id` or `?locale=en` (or `Accept-Language`); response
+text is localized while ids and enums stay stable.

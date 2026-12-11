@@ -25,6 +25,10 @@ pub fn routes(route: &mut Router) {
 
     route.get("/v1/health/assessment", handlers::health_intelligence::assessment);
     route.get(
+        "/v1/intelligence/health/screening",
+        handlers::health_intelligence::screening,
+    );
+    route.get(
         "/v1/health/symptoms/catalog",
         handlers::health_intelligence::symptom_catalog,
     );
