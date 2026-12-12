@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp, parse_timestamp};
+use crate::localization::Locale;
 
 #[laravel::input]
 #[derive(Debug, Default, Serialize)]
@@ -64,12 +65,15 @@ pub async fn store(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
     let payload: BodyMetricInput = match request.json() {
         Ok(payload) => payload,
-        Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
+        Err(_) => {
+            return api::validation_error("body", locale.message("validation_invalid_json"), request_id);
+        }
     };
 
     if payload.weight_kg.is_none()
@@ -77,31 +81,35 @@ pub async fn store(request: Request) -> Response {
         && payload.muscle_mass_kg.is_none()
         && payload.waist_cm.is_none()
     {
-        return api::validation_error("weightKg", "At least one body metric is required.", request_id);
+        return api::validation_error(
+            "weightKg",
+            locale.message("validation_body_metric_required"),
+            request_id,
+        );
     }
     if let Some(value) = payload.weight_kg
         && !(20.0..=300.0).contains(&value)
     {
-        return api::validation_error("weightKg", "Weight must be between 20 and 300 kg.", request_id);
+        return api::validation_error("weightKg", locale.message("validation_weight_range"), request_id);
     }
     if let Some(value) = payload.body_fat_percent
         && !(1.0..=70.0).contains(&value)
     {
         return api::validation_error(
             "bodyFatPercent",
-            "Body fat must be between 1 and 70 percent.",
+            locale.message("validation_body_fat_range"),
             request_id,
         );
     }
     if let Some(value) = payload.muscle_mass_kg
         && !(5.0..=150.0).contains(&value)
     {
-        return api::validation_error("muscleMassKg", "Muscle mass must be between 5 and 150 kg.", request_id);
+        return api::validation_error("muscleMassKg", locale.message("validation_muscle_range"), request_id);
     }
     if let Some(value) = payload.waist_cm
         && !(30.0..=250.0).contains(&value)
     {
-        return api::validation_error("waistCm", "Waist must be between 30 and 250 cm.", request_id);
+        return api::validation_error("waistCm", locale.message("validation_waist_range"), request_id);
     }
 
     let measured_at = payload

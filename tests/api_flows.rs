@@ -22,10 +22,11 @@ async fn insert_user(uid: &str) -> laravel::Result<()> {
 async fn a_missing_profile_is_a_json_404(app: Application) {
     app.get("/api/v1/users/me")
         .token("no-profile-user")
+        .header("accept-language", "en")
         .await
         .assert_not_found()
         .assert_json_path("error.code", "NOT_FOUND")
-        .assert_json_path("error.message", "user not found");
+        .assert_json_path("error.message", "User not found.");
 }
 
 #[laravel::test(app = authenticated_app)]
@@ -165,12 +166,39 @@ async fn insights_are_generated_from_recent_activity(app: Application) -> larave
         .await
         .assert_ok();
 
-    let response = app.get("/api/v1/insights").token("insights-user").await;
-    response.assert_ok();
-    let body = response.json();
-    let items = body["items"].as_array().expect("items array");
-    assert!(!items.is_empty());
-    assert!(items.iter().all(|item| item["modelVersion"] == "rules-v1"));
+    let indonesian = app
+        .get("/api/v1/insights")
+        .token("insights-user")
+        .header("accept-language", "id-ID")
+        .await
+        .assert_ok()
+        .json();
+    let english = app
+        .get("/api/v1/insights")
+        .token("insights-user")
+        .header("accept-language", "en-US")
+        .await
+        .assert_ok()
+        .json();
+
+    let id_items = indonesian["items"].as_array().expect("items array");
+    let en_items = english["items"].as_array().expect("items array");
+    assert!(!id_items.is_empty());
+    assert!(!en_items.is_empty());
+    assert!(id_items.iter().all(|item| item["modelVersion"] == "rules-v1"));
+    assert!(en_items.iter().all(|item| item["modelVersion"] == "rules-v1"));
+
+    let id_activity = id_items
+        .iter()
+        .find(|item| item["category"] == "activity")
+        .expect("indonesian activity insight");
+    let en_activity = en_items
+        .iter()
+        .find(|item| item["category"] == "activity")
+        .expect("english activity insight");
+    assert_eq!(id_activity["title"], "Tingkatkan aktivitas mingguan");
+    assert_eq!(en_activity["title"], "Increase weekly activity");
+    assert_ne!(id_activity["summary"], en_activity["summary"]);
     Ok(())
 }
 

@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod body;
+pub mod content;
 pub mod goals;
 pub mod health;
 pub mod health_intelligence;

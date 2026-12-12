@@ -115,7 +115,9 @@ pub async fn assessment(request: Request) -> Response {
 
     let mut profile = match load_profile(&conn, &uid).await {
         Ok(profile) => profile,
-        Err(()) => return api::not_found("user not found", request_id),
+        Err(()) => {
+            return api::not_found(Locale::from_request(&request).message("not_found_user"), request_id);
+        }
     };
     let vitals = load_vitals(&conn, &uid).await;
     if let Some(weight) = vitals.weight_kg {
@@ -226,7 +228,9 @@ pub async fn screening(request: Request) -> Response {
 
     let mut profile = match load_profile(&conn, &uid).await {
         Ok(profile) => profile,
-        Err(()) => return api::not_found("user not found", request_id),
+        Err(()) => {
+            return api::not_found(Locale::from_request(&request).message("not_found_user"), request_id);
+        }
     };
     let vitals = load_vitals(&conn, &uid).await;
     if let Some(weight) = vitals.weight_kg {
@@ -266,14 +270,16 @@ pub async fn check_symptoms(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
     let input: SymptomInput = match request.json() {
         Ok(input) => input,
-        Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
+        Err(_) => {
+            return api::validation_error("body", locale.message("validation_invalid_json"), request_id);
+        }
     };
-    let locale = Locale::from_request(&request);
 
     if input.symptom_ids.is_empty() {
         return api::validation_error("symptomIds", message(locale, "validation_choose_symptom"), request_id);

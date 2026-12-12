@@ -5,12 +5,14 @@ use serde_json::json;
 use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::default_connection;
+use crate::localization::Locale;
 
 pub async fn show(request: Request) -> Response {
     let claims = match authenticate(&request).await {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
@@ -83,11 +85,12 @@ pub async fn show(request: Request) -> Response {
         .unwrap_or(0);
     let consistency_percent = ((active_days as f64 / 7.0) * 100.0).round() as i32;
 
-    crate::http::handlers::insights::ensure_rules(&conn, &uid).await;
+    crate::http::handlers::insights::ensure_rules(&conn, &uid, locale).await;
 
     let insight_rows = conn
-        .query("SELECT id, category, priority, title, summary, evidence, recommended_actions, disclaimer, model_version FROM insights WHERE uid = $1 ORDER BY generated_at DESC LIMIT 3")
+        .query("SELECT id, category, priority, title, summary, evidence, recommended_actions, disclaimer, model_version FROM insights WHERE uid = $1 AND locale = $2 ORDER BY generated_at DESC LIMIT 3")
         .bind(uid)
+        .bind(locale.code().to_string())
         .select()
         .await
         .unwrap_or_default();

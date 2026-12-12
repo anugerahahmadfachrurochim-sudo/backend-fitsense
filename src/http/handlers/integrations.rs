@@ -7,6 +7,7 @@ use crate::config::fitsense::Fitsense;
 use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp};
+use crate::localization::Locale;
 
 const STRAVA_PROVIDER: &str = "strava";
 
@@ -20,11 +21,11 @@ fn config() -> Fitsense {
     laravel::config().section::<Fitsense>().clone()
 }
 
-fn not_configured(request_id: Option<&str>) -> Response {
+fn not_configured(locale: Locale, request_id: Option<&str>) -> Response {
     api::error(
         http::StatusCode::SERVICE_UNAVAILABLE,
         "INTEGRATION_NOT_CONFIGURED",
-        "Strava is not configured on this server.",
+        locale.message("integration_not_configured"),
         None,
         request_id,
     )
@@ -82,12 +83,13 @@ pub async fn authorize_url(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let _ = require_uid(&claims);
     let cfg = config();
     if cfg.strava_client_id.is_empty() {
-        return not_configured(request_id);
+        return not_configured(locale, request_id);
     }
 
     let redirect = url::form_urlencoded::Serializer::new(String::new())
@@ -106,19 +108,22 @@ pub async fn exchange(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
     let payload: ExchangePayload = match request.json() {
         Ok(payload) => payload,
-        Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
+        Err(_) => {
+            return api::validation_error("body", locale.message("validation_invalid_json"), request_id);
+        }
     };
     if payload.code.trim().is_empty() {
-        return api::validation_error("code", "Authorization code is required.", request_id);
+        return api::validation_error("code", locale.message("validation_auth_code_required"), request_id);
     }
     let cfg = config();
     if cfg.strava_client_id.is_empty() || cfg.strava_client_secret.is_empty() {
-        return not_configured(request_id);
+        return not_configured(locale, request_id);
     }
 
     let client = reqwest::Client::new();
@@ -136,14 +141,14 @@ pub async fn exchange(request: Request) -> Response {
     let body: Value = match response {
         Ok(response) if response.status().is_success() => match response.json().await {
             Ok(body) => body,
-            Err(_) => return strava_exchange_failed(request_id),
+            Err(_) => return integration_exchange_failed(locale, request_id),
         },
-        _ => return strava_exchange_failed(request_id),
+        _ => return integration_exchange_failed(locale, request_id),
     };
 
     let access_token = body["access_token"].as_str().unwrap_or_default().to_string();
     if access_token.is_empty() {
-        return strava_exchange_failed(request_id);
+        return integration_exchange_failed(locale, request_id);
     }
     let refresh_token = body["refresh_token"].as_str().map(str::to_string);
     let expires_at = body["expires_at"]
@@ -191,16 +196,16 @@ pub async fn exchange(request: Request) -> Response {
                 "connectedAt": connected_at.as_ref().map(format_timestamp),
             }))
         }
-        Ok(None) => api::server_error("Strava integration was not saved.", request_id),
+        Ok(None) => api::server_error(locale.message("integration_save_failed"), request_id),
         Err(err) => api::db_error(err, request_id),
     }
 }
 
-fn strava_exchange_failed(request_id: Option<&str>) -> Response {
+fn integration_exchange_failed(locale: Locale, request_id: Option<&str>) -> Response {
     api::error(
         http::StatusCode::BAD_GATEWAY,
-        "STRAVA_EXCHANGE_FAILED",
-        "Could not exchange the Strava authorization code.",
+        "INTEGRATION_EXCHANGE_FAILED",
+        locale.message("integration_exchange_failed"),
         None,
         request_id,
     )
@@ -211,12 +216,13 @@ pub async fn sync(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
     let cfg = config();
     if cfg.strava_client_id.is_empty() || cfg.strava_client_secret.is_empty() {
-        return not_configured(request_id);
+        return not_configured(locale, request_id);
     }
     let conn = match default_connection().await {
         Ok(conn) => conn,
@@ -237,7 +243,7 @@ pub async fn sync(request: Request) -> Response {
             return api::error(
                 http::StatusCode::CONFLICT,
                 "INTEGRATION_NOT_CONNECTED",
-                "Connect Strava before syncing.",
+                locale.message("integration_not_connected"),
                 None,
                 request_id,
             );
@@ -254,7 +260,7 @@ pub async fn sync(request: Request) -> Response {
             return api::error(
                 http::StatusCode::CONFLICT,
                 "INTEGRATION_RECONNECT_REQUIRED",
-                "Reconnect Strava to refresh the session.",
+                locale.message("integration_reconnect_required"),
                 None,
                 request_id,
             );
@@ -278,8 +284,8 @@ pub async fn sync(request: Request) -> Response {
         if refreshed.is_empty() {
             return api::error(
                 http::StatusCode::BAD_GATEWAY,
-                "STRAVA_REFRESH_FAILED",
-                "Could not refresh the Strava session.",
+                "INTEGRATION_REFRESH_FAILED",
+                locale.message("integration_refresh_failed"),
                 None,
                 request_id,
             );
@@ -309,8 +315,8 @@ pub async fn sync(request: Request) -> Response {
         _ => {
             return api::error(
                 http::StatusCode::BAD_GATEWAY,
-                "STRAVA_SYNC_FAILED",
-                "Could not read activities from Strava.",
+                "INTEGRATION_SYNC_FAILED",
+                locale.message("integration_sync_failed"),
                 None,
                 request_id,
             );
@@ -323,7 +329,10 @@ pub async fn sync(request: Request) -> Response {
         let external_id = item["id"].as_i64().map(|id| format!("strava-{id}"));
         let Some(external_id) = external_id else { continue };
         let kind = map_kind(item["sport_type"].as_str().or(item["type"].as_str()).unwrap_or("other"));
-        let title = item["name"].as_str().unwrap_or("Strava activity").to_string();
+        let title = item["name"]
+            .as_str()
+            .unwrap_or(locale.message("activity_synced_title"))
+            .to_string();
         let started_at = item["start_date"]
             .as_str()
             .and_then(crate::http::db::parse_timestamp)
@@ -337,7 +346,7 @@ pub async fn sync(request: Request) -> Response {
         let result = conn
             .query(
                 "INSERT INTO activities (id, uid, kind, title, started_at, duration_minutes, calories, average_heart_rate, source, external_id)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'strava',$9)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'activity_sync',$9)
                  ON CONFLICT (uid, external_id) WHERE external_id IS NOT NULL DO NOTHING",
             )
             .bind(Uuid::new_v4().to_string())

@@ -9,6 +9,7 @@ use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp, parse_timestamp};
 use crate::http::idempotency::{self, IdempotencyOutcome};
 use crate::http::query::query_param;
+use crate::localization::Locale;
 
 #[laravel::input]
 #[derive(Debug, Default, Serialize)]
@@ -100,19 +101,22 @@ pub async fn store(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
     let payload: NutritionInput = match request.json() {
         Ok(payload) => payload,
-        Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
+        Err(_) => {
+            return api::validation_error("body", locale.message("validation_invalid_json"), request_id);
+        }
     };
 
     if payload.name.trim().is_empty() {
-        return api::validation_error("name", "Food name is required.", request_id);
+        return api::validation_error("name", locale.message("validation_food_name_required"), request_id);
     }
     if !(0.0..=10_000.0).contains(&payload.calories) {
-        return api::validation_error("calories", "Calories must be between 0 and 10000.", request_id);
+        return api::validation_error("calories", locale.message("validation_calories_range"), request_id);
     }
     for (field, value) in [
         ("proteinG", payload.protein_g),
@@ -122,16 +126,12 @@ pub async fn store(request: Request) -> Response {
         if let Some(value) = value
             && !(0.0..=1000.0).contains(&value)
         {
-            return api::validation_error(field, "Macro value must be between 0 and 1000 grams.", request_id);
+            return api::validation_error(field, locale.message("validation_macro_range"), request_id);
         }
     }
     let meal_type = payload.meal_type.clone().unwrap_or_else(|| "snack".to_string());
     if !["breakfast", "lunch", "dinner", "snack"].contains(&meal_type.as_str()) {
-        return api::validation_error(
-            "mealType",
-            "Meal type must be breakfast, lunch, dinner, or snack.",
-            request_id,
-        );
+        return api::validation_error("mealType", locale.message("validation_meal_type"), request_id);
     }
     let consumed_at = payload
         .consumed_at
@@ -152,7 +152,7 @@ pub async fn store(request: Request) -> Response {
             Ok(IdempotencyOutcome::Conflict) => {
                 return api::conflict(
                     "IDEMPOTENCY_KEY_REUSED",
-                    "This idempotency key was already used with a different request.",
+                    locale.message("idempotency_key_reused"),
                     request_id,
                 );
             }

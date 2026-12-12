@@ -5,6 +5,7 @@ use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::default_connection;
 use crate::http::idempotency::{self, IdempotencyOutcome};
+use crate::localization::Locale;
 use crate::models::{User, UserInput};
 
 #[laravel::input]
@@ -30,66 +31,66 @@ pub struct ProfilePayload {
 
 fn validate_payload(p: &ProfilePayload) -> Result<(), (&'static str, &'static str)> {
     if p.first_name.trim().is_empty() {
-        return Err(("firstName", "First name is required."));
+        return Err(("firstName", "validation_first_name_required"));
     }
     if p.last_name.trim().is_empty() {
-        return Err(("lastName", "Last name is required."));
+        return Err(("lastName", "validation_last_name_required"));
     }
     if let Some(h) = p.height_cm
         && !(80.0..=250.0).contains(&h)
     {
-        return Err(("heightCm", "Height must be between 80 and 250 cm."));
+        return Err(("heightCm", "validation_height_range"));
     }
     if let Some(w) = p.weight_kg
         && !(20.0..=300.0).contains(&w)
     {
-        return Err(("weightKg", "Weight must be between 20 and 300 kg."));
+        return Err(("weightKg", "validation_weight_range"));
     }
     if let Some(bd) = p.birth_date.as_deref() {
         let bd = bd.trim();
         if !bd.is_empty() {
             let parsed = bd
                 .parse::<Date>()
-                .map_err(|_| ("birthDate", "Birth date must be a valid date."))?;
+                .map_err(|_| ("birthDate", "validation_birth_date_invalid"))?;
             if parsed > laravel::time::today() {
-                return Err(("birthDate", "Birth date cannot be in the future."));
+                return Err(("birthDate", "validation_birth_date_future"));
             }
         }
     }
     if let Some(g) = p.gender.as_deref() {
         let g = g.trim();
         if !g.is_empty() && !["male", "female", "other"].contains(&g) {
-            return Err(("gender", "Gender must be male, female, or other."));
+            return Err(("gender", "validation_gender"));
         }
     }
     if let Some(u) = p.units.as_deref() {
         let u = u.trim();
         if !u.is_empty() && !["metric", "imperial"].contains(&u) {
-            return Err(("units", "Units must be metric or imperial."));
+            return Err(("units", "validation_units"));
         }
     }
     if let Some(a) = p.activity_level.as_deref() {
         let a = a.trim();
         if !a.is_empty() && !["sedentary", "low", "moderate", "active", "extreme"].contains(&a) {
-            return Err(("activityLevel", "Activity level is invalid."));
+            return Err(("activityLevel", "validation_activity_level"));
         }
     }
     if let Some(g) = p.goal.as_deref() {
         let g = g.trim();
         if !g.is_empty() && !["lose_weight", "maintain", "build_muscle", "endurance", "general_health"].contains(&g) {
-            return Err(("goal", "Fitness goal is invalid."));
+            return Err(("goal", "validation_fitness_goal"));
         }
     }
     if let Some(l) = p.locale.as_deref() {
         let l = l.trim();
         if !l.is_empty() && !["id", "en"].contains(&l) {
-            return Err(("locale", "Locale must be id or en."));
+            return Err(("locale", "validation_locale"));
         }
     }
     if let Some(bio) = p.bio.as_deref()
         && bio.chars().count() > 500
     {
-        return Err(("bio", "Bio must be 500 characters or fewer."));
+        return Err(("bio", "validation_bio_length"));
     }
     Ok(())
 }
@@ -193,6 +194,7 @@ pub async fn show(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
@@ -208,7 +210,7 @@ pub async fn show(request: Request) -> Response {
             Ok(user) => api::ok(user),
             Err(err) => api::db_error(err, request_id),
         },
-        Ok(None) => api::not_found("user not found", request_id),
+        Ok(None) => api::not_found(locale.message("not_found_user"), request_id),
         Err(err) => api::db_error(err, request_id),
     }
 }
@@ -218,15 +220,18 @@ pub async fn upsert(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let payload: ProfilePayload = match request.json() {
         Ok(payload) => payload,
-        Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
+        Err(_) => {
+            return api::validation_error("body", locale.message("validation_invalid_json"), request_id);
+        }
     };
 
-    if let Err((field, message)) = validate_payload(&payload) {
-        return api::validation_error(field, message, request_id);
+    if let Err((field, key)) = validate_payload(&payload) {
+        return api::validation_error(field, locale.message(key), request_id);
     }
 
     let uid = require_uid(&claims);
@@ -247,7 +252,7 @@ pub async fn upsert(request: Request) -> Response {
             Ok(IdempotencyOutcome::Conflict) => {
                 return api::conflict(
                     "IDEMPOTENCY_KEY_REUSED",
-                    "This idempotency key was already used with a different request.",
+                    locale.message("idempotency_key_reused"),
                     request_id,
                 );
             }

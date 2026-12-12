@@ -5,10 +5,18 @@ use serde_json::json;
 use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp};
+use crate::localization::Locale;
 
 const RULES_VERSION: &str = "rules-v1";
-const DISCLAIMER: &str =
-    "Informasi ini bersifat edukatif dan bukan diagnosis medis. Konsultasikan dengan tenaga kesehatan profesional.";
+
+fn disclaimer(locale: Locale) -> &'static str {
+    match locale {
+        Locale::Id => {
+            "Informasi ini bersifat edukatif dan bukan diagnosis medis. Konsultasikan dengan tenaga kesehatan profesional."
+        }
+        Locale::En => "This information is educational and not a medical diagnosis. Consult a healthcare professional.",
+    }
+}
 
 struct RuleInsight {
     id: String,
@@ -21,11 +29,17 @@ struct RuleInsight {
 }
 
 /// Generate deterministic rule-based insights for today when there is
-/// enough data. Stored with stable ids, so repeated requests don't duplicate.
-pub async fn ensure_rules(conn: &laravel::db::Connection, uid: &str) {
+/// enough data. Stored with stable ids per locale, so repeated requests
+/// don't duplicate rows and the language switcher can read its own copy.
+pub async fn ensure_rules(conn: &laravel::db::Connection, uid: &str, locale: Locale) {
     let now = laravel::now();
     let from = now.clone() - Span::new().hours(7 * 24);
     let day = laravel::time::today().to_string();
+    let language = locale.code();
+    let t = |id: &'static str, en: &'static str| match locale {
+        Locale::Id => id,
+        Locale::En => en,
+    };
 
     let activity = conn
         .query(
@@ -87,64 +101,128 @@ pub async fn ensure_rules(conn: &laravel::db::Connection, uid: &str) {
 
     if minutes < 90 {
         rules.push(RuleInsight {
-            id: format!("rule-{day}-move-more"),
+            id: format!("rule-{day}-move-more-{language}"),
             category: "activity",
             priority: "high",
-            title: "Tingkatkan aktivitas mingguan",
-            summary: format!(
-                "Dalam 7 hari terakhir kamu aktif {minutes} menit dari target minimal 150 menit. Tambahkan jalan santai 20-30 menit untuk menutup jarak."
-            ),
+            title: t("Tingkatkan aktivitas mingguan", "Increase weekly activity"),
+            summary: match locale {
+                Locale::Id => format!(
+                    "Dalam 7 hari terakhir kamu aktif {minutes} menit dari target minimal 150 menit. Tambahkan jalan santai 20-30 menit untuk menutup jarak."
+                ),
+                Locale::En => format!(
+                    "You were active for {minutes} minutes in the last 7 days against a minimum target of 150 minutes. Add a 20-30 minute walk to close the gap."
+                ),
+            },
             evidence: vec![
-                format!("Aktivitas 7 hari: {minutes} menit"),
-                format!("Sesi aktivitas: {sessions}"),
-                "Rekomendasi umum: minimal 150 menit aktivitas sedang per minggu".to_string(),
+                match locale {
+                    Locale::Id => format!("Aktivitas 7 hari: {minutes} menit"),
+                    Locale::En => format!("7-day activity: {minutes} minutes"),
+                },
+                match locale {
+                    Locale::Id => format!("Sesi aktivitas: {sessions}"),
+                    Locale::En => format!("Activity sessions: {sessions}"),
+                },
+                t(
+                    "Rekomendasi umum: minimal 150 menit aktivitas sedang per minggu",
+                    "General recommendation: at least 150 minutes of moderate activity per week",
+                )
+                .to_string(),
             ],
             actions: vec![
-                "Jadwalkan 3 sesi jalan cepat 30 menit".to_string(),
-                "Catat setiap aktivitas agar progres terlihat".to_string(),
+                t(
+                    "Jadwalkan 3 sesi jalan cepat 30 menit",
+                    "Schedule 3 brisk-walk sessions of 30 minutes",
+                )
+                .to_string(),
+                t(
+                    "Catat setiap aktivitas agar progres terlihat",
+                    "Log each activity so progress stays visible",
+                )
+                .to_string(),
             ],
         });
     } else {
         rules.push(RuleInsight {
-            id: format!("rule-{day}-activity-on-track"),
+            id: format!("rule-{day}-activity-on-track-{language}"),
             category: "activity",
             priority: "normal",
-            title: "Aktivitas mingguanmu terjaga",
-            summary: format!(
-                "Kamu sudah aktif {minutes} menit dalam 7 hari terakhir dengan {sessions} sesi. Pertahankan ritme ini."
-            ),
+            title: t("Aktivitas mingguanmu terjaga", "Your weekly activity is on track"),
+            summary: match locale {
+                Locale::Id => format!(
+                    "Kamu sudah aktif {minutes} menit dalam 7 hari terakhir dengan {sessions} sesi. Pertahankan ritme ini."
+                ),
+                Locale::En => format!(
+                    "You have been active for {minutes} minutes in the last 7 days across {sessions} sessions. Keep this rhythm."
+                ),
+            },
             evidence: vec![
-                format!("Aktivitas 7 hari: {minutes} menit"),
-                format!("Sesi aktivitas: {sessions}"),
-                format!("Kalori terbakar: {:.0} kcal", calories),
+                match locale {
+                    Locale::Id => format!("Aktivitas 7 hari: {minutes} menit"),
+                    Locale::En => format!("7-day activity: {minutes} minutes"),
+                },
+                match locale {
+                    Locale::Id => format!("Sesi aktivitas: {sessions}"),
+                    Locale::En => format!("Activity sessions: {sessions}"),
+                },
+                match locale {
+                    Locale::Id => format!("Kalori terbakar: {calories:.0} kcal"),
+                    Locale::En => format!("Calories burned: {calories:.0} kcal"),
+                },
             ],
-            actions: vec!["Mix latihan kardio dan kekuatan agar lebih seimbang".to_string()],
+            actions: vec![
+                t(
+                    "Mix latihan kardio dan kekuatan agar lebih seimbang",
+                    "Mix cardio and strength training for better balance",
+                )
+                .to_string(),
+            ],
         });
     }
 
     if workouts == 0 {
         rules.push(RuleInsight {
-            id: format!("rule-{day}-try-workout"),
+            id: format!("rule-{day}-try-workout-{language}"),
             category: "workout",
             priority: "normal",
-            title: "Belum ada sesi workout tercatat",
-            summary: "Coba satu sesi workout ringan minggu ini supaya program latihan bisa menyesuaikan kemampuanmu."
-                .to_string(),
-            evidence: vec!["Sesi workout 7 hari: 0".to_string()],
+            title: t("Belum ada sesi workout tercatat", "No workout sessions yet"),
+            summary: t(
+                "Coba satu sesi workout ringan minggu ini supaya program latihan bisa menyesuaikan kemampuanmu.",
+                "Try one light workout session this week so the training program can adapt to your ability.",
+            )
+            .to_string(),
+            evidence: vec![t("Sesi workout 7 hari: 0", "Workout sessions in 7 days: 0").to_string()],
             actions: vec![
-                "Buka tab Workout dan pilih program pemula".to_string(),
-                "Mulai 15-20 menit, utamakan konsistensi".to_string(),
+                t(
+                    "Buka tab Workout dan pilih program pemula",
+                    "Open the Workout tab and pick a beginner program",
+                )
+                .to_string(),
+                t(
+                    "Mulai 15-20 menit, utamakan konsistensi",
+                    "Start with 15-20 minutes and prioritize consistency",
+                )
+                .to_string(),
             ],
         });
     } else if workouts >= 3 {
         rules.push(RuleInsight {
-            id: format!("rule-{day}-workout-streak"),
+            id: format!("rule-{day}-workout-streak-{language}"),
             category: "workout",
             priority: "normal",
-            title: "Konsistensi workout bagus",
-            summary: format!("Kamu menyelesaikan {workouts} sesi workout dalam 7 hari terakhir. Bagus, lanjutkan."),
-            evidence: vec![format!("Sesi workout 7 hari: {workouts}")],
-            actions: vec!["Pastikan hari istirahat cukup".to_string()],
+            title: t("Konsistensi workout bagus", "Good workout consistency"),
+            summary: match locale {
+                Locale::Id => {
+                    format!("Kamu menyelesaikan {workouts} sesi workout dalam 7 hari terakhir. Bagus, lanjutkan.")
+                }
+                Locale::En => {
+                    format!("You completed {workouts} workout sessions in the last 7 days. Nice work, keep going.")
+                }
+            },
+            evidence: vec![match locale {
+                Locale::Id => format!("Sesi workout 7 hari: {workouts}"),
+                Locale::En => format!("Workout sessions in 7 days: {workouts}"),
+            }],
+            actions: vec![t("Pastikan hari istirahat cukup", "Make sure rest days are sufficient").to_string()],
         });
     }
 
@@ -152,18 +230,29 @@ pub async fn ensure_rules(conn: &laravel::db::Connection, uid: &str) {
         && avg >= 100.0
     {
         rules.push(RuleInsight {
-            id: format!("rule-{day}-heart-rate-high"),
+            id: format!("rule-{day}-heart-rate-high-{language}"),
             category: "health",
             priority: "high",
-            title: "Rata-rata detak jantung tinggi",
-            summary: format!(
-                "Rata-rata detak jantung 7 hari terakhir {:.0} bpm. Istirahat cukup dan ukur saat tenang.",
-                avg
-            ),
-            evidence: vec![format!("Rata-rata heart rate: {avg:.0} bpm")],
+            title: t("Rata-rata detak jantung tinggi", "High average heart rate"),
+            summary: match locale {
+                Locale::Id => format!(
+                    "Rata-rata detak jantung 7 hari terakhir {avg:.0} bpm. Istirahat cukup dan ukur saat tenang."
+                ),
+                Locale::En => format!(
+                    "Your average heart rate over the last 7 days is {avg:.0} bpm. Rest well and measure while calm."
+                ),
+            },
+            evidence: vec![match locale {
+                Locale::Id => format!("Rata-rata heart rate: {avg:.0} bpm"),
+                Locale::En => format!("Average heart rate: {avg:.0} bpm"),
+            }],
             actions: vec![
-                "Ukur ulang saat duduk tenang".to_string(),
-                "Konsultasi tenaga kesehatan bila berlanjut".to_string(),
+                t("Ukur ulang saat duduk tenang", "Measure again while sitting calmly").to_string(),
+                t(
+                    "Konsultasi tenaga kesehatan bila berlanjut",
+                    "Consult a healthcare professional if it continues",
+                )
+                .to_string(),
             ],
         });
     }
@@ -172,16 +261,34 @@ pub async fn ensure_rules(conn: &laravel::db::Connection, uid: &str) {
         let idle_hours = (now.timestamp().as_millisecond() - last.as_millisecond()).max(0) / 3_600_000;
         if idle_hours >= 72 {
             rules.push(RuleInsight {
-                id: format!("rule-{day}-come-back"),
+                id: format!("rule-{day}-come-back-{language}"),
                 category: "consistency",
                 priority: "normal",
-                title: "Sudah beberapa hari tanpa aktivitas",
-                summary: format!(
-                    "Aktivitas terakhir tercatat {:.0} jam lalu. Mulai lagi dengan sesi singkat agar kebiasaan tidak hilang.",
-                    idle_hours as f64
+                title: t(
+                    "Sudah beberapa hari tanpa aktivitas",
+                    "A few days without activity",
                 ),
-                evidence: vec![format!("Aktivitas terakhir: {}", format_timestamp(&last))],
-                actions: vec!["Lakukan jalan santai 15 menit hari ini".to_string()],
+                summary: match locale {
+                    Locale::Id => format!(
+                        "Aktivitas terakhir tercatat {:.0} jam lalu. Mulai lagi dengan sesi singkat agar kebiasaan tidak hilang.",
+                        idle_hours as f64
+                    ),
+                    Locale::En => format!(
+                        "Your last activity was {:.0} hours ago. Start again with a short session so the habit does not fade.",
+                        idle_hours as f64
+                    ),
+                },
+                evidence: vec![match locale {
+                    Locale::Id => format!("Aktivitas terakhir: {}", format_timestamp(&last)),
+                    Locale::En => format!("Last activity: {}", format_timestamp(&last)),
+                }],
+                actions: vec![
+                    t(
+                        "Lakukan jalan santai 15 menit hari ini",
+                        "Take a 15-minute walk today",
+                    )
+                    .to_string(),
+                ],
             });
         }
     }
@@ -191,8 +298,8 @@ pub async fn ensure_rules(conn: &laravel::db::Connection, uid: &str) {
         let actions = serde_json::to_string(&rule.actions).unwrap_or_else(|_| "[]".to_string());
         let _ = conn
             .query(
-                "INSERT INTO insights (id, uid, category, priority, title, summary, evidence, recommended_actions, disclaimer, model_version, generated_at)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11)
+                "INSERT INTO insights (id, uid, category, priority, title, summary, evidence, recommended_actions, disclaimer, model_version, generated_at, locale)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12)
                  ON CONFLICT (id) DO NOTHING",
             )
             .bind(rule.id)
@@ -203,9 +310,10 @@ pub async fn ensure_rules(conn: &laravel::db::Connection, uid: &str) {
             .bind(rule.summary)
             .bind(evidence)
             .bind(actions)
-            .bind(DISCLAIMER.to_string())
+            .bind(disclaimer(locale).to_string())
             .bind(RULES_VERSION.to_string())
             .bind(now.clone())
+            .bind(locale.code().to_string())
             .statement()
             .await;
     }
@@ -216,6 +324,7 @@ pub async fn feed(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
@@ -224,14 +333,15 @@ pub async fn feed(request: Request) -> Response {
         Err(err) => return api::db_error(err, request_id),
     };
 
-    ensure_rules(&conn, &uid).await;
+    ensure_rules(&conn, &uid, locale).await;
 
     let rows = conn
         .query(
             "SELECT id, category, priority, title, summary, evidence, recommended_actions, disclaimer, model_version, generated_at
-             FROM insights WHERE uid = $1 ORDER BY generated_at DESC LIMIT 20",
+             FROM insights WHERE uid = $1 AND locale = $2 ORDER BY generated_at DESC LIMIT 20",
         )
         .bind(uid)
+        .bind(locale.code().to_string())
         .select()
         .await
         .unwrap_or_default();

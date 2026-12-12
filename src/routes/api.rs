@@ -13,6 +13,9 @@ pub fn routes(route: &mut Router) {
     });
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
 
+    route.get("/v1/content/settings", handlers::content::settings);
+    route.get("/v1/content/text", handlers::content::text);
+
     route.get("/v1/users/me", handlers::profile::show);
     route.put("/v1/users/me", handlers::profile::upsert);
 

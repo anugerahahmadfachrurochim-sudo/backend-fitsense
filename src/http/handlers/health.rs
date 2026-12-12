@@ -9,6 +9,7 @@ use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp, parse_timestamp};
 use crate::http::idempotency::{self, IdempotencyOutcome};
 use crate::http::query::query_param;
+use crate::localization::Locale;
 
 #[laravel::input]
 #[derive(Debug, Serialize, Default)]
@@ -72,17 +73,17 @@ fn default_unit(metric: &str) -> &'static str {
 
 fn validate_rows(rows: &[(String, f64, String)]) -> Result<(), (&'static str, &'static str)> {
     if rows.is_empty() {
-        return Err(("metric", "At least one measurement is required."));
+        return Err(("metric", "validation_measurement_required"));
     }
     for (metric, value, _) in rows {
         if !value.is_finite() || *value <= 0.0 {
-            return Err(("value", "Measurement value must be greater than zero."));
+            return Err(("value", "validation_measurement_positive"));
         }
         if metric.starts_with("heart_rate") && *value > 300.0 {
-            return Err(("value", "Heart rate must be at most 300 bpm."));
+            return Err(("value", "validation_heart_rate_max"));
         }
         if metric == "sleep_minutes" && *value > 24.0 * 60.0 {
-            return Err(("value", "Sleep duration cannot exceed 24 hours."));
+            return Err(("value", "validation_sleep_max"));
         }
     }
     Ok(())
@@ -231,17 +232,20 @@ pub async fn create_measurement(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
     let payload: MeasurementPayload = match request.json() {
         Ok(payload) => payload,
-        Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
+        Err(_) => {
+            return api::validation_error("body", locale.message("validation_invalid_json"), request_id);
+        }
     };
 
     let rows = payload.rows();
-    if let Err((field, message)) = validate_rows(&rows) {
-        return api::validation_error(field, message, request_id);
+    if let Err((field, key)) = validate_rows(&rows) {
+        return api::validation_error(field, locale.message(key), request_id);
     }
 
     let conn = match default_connection().await {
@@ -257,7 +261,7 @@ pub async fn create_measurement(request: Request) -> Response {
             Ok(IdempotencyOutcome::Conflict) => {
                 return api::conflict(
                     "IDEMPOTENCY_KEY_REUSED",
-                    "This idempotency key was already used with a different request.",
+                    locale.message("idempotency_key_reused"),
                     request_id,
                 );
             }
@@ -294,7 +298,7 @@ pub async fn create_measurement(request: Request) -> Response {
             return api::server_error("failed to save measurement", request_id);
         }
         if metric.starts_with("heart_rate") {
-            maybe_create_heart_rate_alert(&conn, &uid, *value, recorded_at).await;
+            maybe_create_heart_rate_alert(&conn, &uid, *value, recorded_at, locale).await;
         }
     }
 
@@ -322,36 +326,71 @@ pub async fn create_measurement(request: Request) -> Response {
     api::ok(response_body)
 }
 
-async fn maybe_create_heart_rate_alert(conn: &laravel::db::Connection, uid: &str, value: f64, detected_at: Timestamp) {
+async fn maybe_create_heart_rate_alert(
+    conn: &laravel::db::Connection,
+    uid: &str,
+    value: f64,
+    detected_at: Timestamp,
+    locale: Locale,
+) {
+    let t = |id: &'static str, en: &'static str| match locale {
+        Locale::Id => id,
+        Locale::En => en,
+    };
     let (severity, title, message, action) = if value >= 180.0 {
         (
             "emergency",
-            "Detak jantung sangat tinggi",
-            "Detak jantung tercatat sangat tinggi. Hentikan aktivitas dan pertimbangkan bantuan medis.",
-            "Istirahat sekarang dan cari bantuan medis bila gejala berlanjut.",
+            t("Detak jantung sangat tinggi", "Very high heart rate"),
+            t(
+                "Detak jantung tercatat sangat tinggi. Hentikan aktivitas dan pertimbangkan bantuan medis.",
+                "Your heart rate is very high. Stop activity and consider medical help.",
+            ),
+            t(
+                "Istirahat sekarang dan cari bantuan medis bila gejala berlanjut.",
+                "Rest now and seek medical help if symptoms continue.",
+            ),
         )
     } else if value >= 120.0 {
         (
             "high",
-            "Detak jantung tinggi",
-            "Detak jantung di atas rentang istirahat normal.",
-            "Istirahat, bernapas perlahan, dan ukur ulang.",
+            t("Detak jantung tinggi", "High heart rate"),
+            t(
+                "Detak jantung di atas rentang istirahat normal.",
+                "Your heart rate is above the normal resting range.",
+            ),
+            t(
+                "Istirahat, bernapas perlahan, dan ukur ulang.",
+                "Rest, breathe slowly, and measure again.",
+            ),
         )
     } else if value < 40.0 {
         (
             "high",
-            "Detak jantung rendah",
-            "Detak jantung tercatat rendah.",
-            "Periksa kondisi dan konsultasikan bila disertai pusing atau lemas.",
+            t("Detak jantung rendah", "Low heart rate"),
+            t("Detak jantung tercatat rendah.", "Your heart rate is low."),
+            t(
+                "Periksa kondisi dan konsultasikan bila disertai pusing atau lemas.",
+                "Check how you feel and consult if you are dizzy or weak.",
+            ),
         )
     } else {
         (
             "normal",
-            "Detak jantung normal",
-            "Detak jantung berada dalam rentang aman.",
-            "Pertahankan aktivitas dan pemantauan rutin.",
+            t("Detak jantung normal", "Normal heart rate"),
+            t(
+                "Detak jantung berada dalam rentang aman.",
+                "Your heart rate is in a safe range.",
+            ),
+            t(
+                "Pertahankan aktivitas dan pemantauan rutin.",
+                "Keep up activity and routine monitoring.",
+            ),
         )
     };
+    let disclaimer = t(
+        "Informasi ini bukan diagnosis medis. Konsultasikan dengan tenaga kesehatan profesional.",
+        "This information is not a medical diagnosis. Consult a healthcare professional.",
+    );
 
     let _ = conn
         .query(
@@ -364,7 +403,7 @@ async fn maybe_create_heart_rate_alert(conn: &laravel::db::Connection, uid: &str
         .bind(title.to_string())
         .bind(message.to_string())
         .bind(action.to_string())
-        .bind("Informasi ini bukan diagnosis medis. Konsultasikan dengan tenaga kesehatan profesional.".to_string())
+        .bind(disclaimer.to_string())
         .bind(detected_at)
         .statement()
         .await;

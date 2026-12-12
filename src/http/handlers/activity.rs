@@ -9,6 +9,7 @@ use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp, parse_timestamp};
 use crate::http::idempotency::{self, IdempotencyOutcome};
 use crate::http::query::query_param;
+use crate::localization::Locale;
 
 #[laravel::input]
 #[derive(Debug, Serialize, Default)]
@@ -102,21 +103,24 @@ pub async fn create(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
     let payload: ActivityPayload = match request.json() {
         Ok(payload) => payload,
-        Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
+        Err(_) => {
+            return api::validation_error("body", locale.message("validation_invalid_json"), request_id);
+        }
     };
 
     if payload.title.trim().is_empty() {
-        return api::validation_error("title", "Title is required.", request_id);
+        return api::validation_error("title", locale.message("validation_title_required"), request_id);
     }
     if payload.duration_minutes <= 0 || payload.duration_minutes > 24 * 60 {
         return api::validation_error(
             "durationMinutes",
-            "Duration must be between 1 and 1440 minutes.",
+            locale.message("validation_duration_minutes_range"),
             request_id,
         );
     }
@@ -139,7 +143,7 @@ pub async fn create(request: Request) -> Response {
             Ok(IdempotencyOutcome::Conflict) => {
                 return api::conflict(
                     "IDEMPOTENCY_KEY_REUSED",
-                    "This idempotency key was already used with a different request.",
+                    locale.message("idempotency_key_reused"),
                     request_id,
                 );
             }

@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::http::api;
 use crate::http::auth::{authenticate, require_uid};
 use crate::http::db::{default_connection, format_timestamp};
+use crate::localization::Locale;
 
 #[laravel::input]
 #[derive(Debug, Default, Serialize)]
@@ -70,12 +71,15 @@ pub async fn update(request: Request) -> Response {
         Ok(claims) => claims,
         Err(response) => return response,
     };
+    let locale = Locale::from_request(&request);
     let request_id = request.id().map(str::to_string);
     let request_id = request_id.as_deref();
     let uid = require_uid(&claims);
     let payload: GoalsInput = match request.json() {
         Ok(payload) => payload,
-        Err(_) => return api::validation_error("body", "Invalid JSON body.", request_id),
+        Err(_) => {
+            return api::validation_error("body", locale.message("validation_invalid_json"), request_id);
+        }
     };
 
     if let Some(value) = payload.daily_calorie_target
@@ -83,7 +87,7 @@ pub async fn update(request: Request) -> Response {
     {
         return api::validation_error(
             "dailyCalorieTarget",
-            "Calorie target must be between 800 and 6000.",
+            locale.message("validation_calorie_target"),
             request_id,
         );
     }
@@ -92,36 +96,28 @@ pub async fn update(request: Request) -> Response {
     {
         return api::validation_error(
             "dailyActiveMinutes",
-            "Active minutes must be between 0 and 600.",
+            locale.message("validation_active_minutes"),
             request_id,
         );
     }
     if let Some(value) = payload.daily_step_target
         && !(0..=100_000).contains(&value)
     {
-        return api::validation_error(
-            "dailyStepTarget",
-            "Step target must be between 0 and 100000.",
-            request_id,
-        );
+        return api::validation_error("dailyStepTarget", locale.message("validation_step_target"), request_id);
     }
     if let Some(value) = payload.weekly_workout_target
         && !(0..=21).contains(&value)
     {
         return api::validation_error(
             "weeklyWorkoutTarget",
-            "Workout target must be between 0 and 21.",
+            locale.message("validation_workout_target"),
             request_id,
         );
     }
     if let Some(value) = payload.target_weight_kg
         && !(20.0..=300.0).contains(&value)
     {
-        return api::validation_error(
-            "targetWeightKg",
-            "Target weight must be between 20 and 300 kg.",
-            request_id,
-        );
+        return api::validation_error("targetWeightKg", locale.message("validation_target_weight"), request_id);
     }
 
     let conn = match default_connection().await {
