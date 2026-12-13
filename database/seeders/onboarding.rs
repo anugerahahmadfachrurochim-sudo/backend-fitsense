@@ -19,8 +19,18 @@ pub(super) const ENTRIES: &[Entry] = &[
         en: "Continue with Google",
     },
     Entry {
-        key: "data_private",
-        id: "Data kamu tetap privat dan aman.",
-        en: "Your data stays private and secure.",
+        key: "legal_prefix",
+        id: "Dengan melanjutkan, kamu menyetujui ",
+        en: "By continuing, you agree to our ",
+    },
+    Entry {
+        key: "legal_conjunction",
+        id: " dan ",
+        en: " and ",
+    },
+    Entry {
+        key: "legal_suffix",
+        id: ".",
+        en: ".",
     },
 ];

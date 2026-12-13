@@ -38,4 +38,14 @@ pub(super) const ENTRIES: &[Entry] = &[
         id: "Opsional",
         en: "Optional",
     },
+    Entry {
+        key: "search",
+        id: "Cari",
+        en: "Search",
+    },
+    Entry {
+        key: "no_results",
+        id: "Tidak ada hasil",
+        en: "No results",
+    },
 ];

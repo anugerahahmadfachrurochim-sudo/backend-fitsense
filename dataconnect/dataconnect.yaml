@@ -1,5 +1,5 @@
 specVersion: "v1"
-serviceId: "fitsense-f48dc-2-service"
+serviceId: "fitsense-f48dc-service"
 location: "us-east4"
 schemas:
   - source: "./schema"

@@ -17,6 +17,7 @@ CREATE TABLE public.users (
     locale text DEFAULT 'id'::text NOT NULL,
     units text DEFAULT 'metric'::text NOT NULL,
     bio text,
+    avatar_url text,
     profile_completion integer DEFAULT 0 NOT NULL,
     profile_completed_at timestamp with time zone,
     last_login_at timestamp with time zone,

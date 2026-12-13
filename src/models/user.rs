@@ -22,6 +22,7 @@ pub struct User {
     pub locale: String,
     pub units: String,
     pub bio: Option<String>,
+    pub avatar_url: Option<String>,
     pub profile_completion: i32,
     pub profile_completed_at: Option<String>,
     pub last_login_at: Option<String>,
@@ -47,6 +48,7 @@ pub struct UserInput {
     pub locale: Option<String>,
     pub units: Option<String>,
     pub bio: Option<String>,
+    pub avatar_url: Option<String>,
 }
 
 impl User {
@@ -125,6 +127,7 @@ impl User {
             locale: input.locale.unwrap_or_else(|| "id".to_string()),
             units: input.units.unwrap_or_else(|| "metric".to_string()),
             bio: input.bio.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
+            avatar_url: input.avatar_url.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
             profile_completion,
             profile_completed_at: if profile_completion >= 100 { now.clone() } else { None },
             last_login_at: now.clone(),

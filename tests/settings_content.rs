@@ -106,3 +106,41 @@ async fn settings_content_falls_back_to_indonesian_when_locale_rows_are_missing(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn privacy_documents_are_served_from_the_seeder(app: Application) {
+    app.seed(seeders::database).await;
+
+    let indonesian = app
+        .get("/api/v1/content/settings?page=privacy&locale=id")
+        .await
+        .assert_ok()
+        .json();
+    let english = app
+        .get("/api/v1/content/settings?page=privacy&locale=en")
+        .await
+        .assert_ok()
+        .json();
+
+    for (response, terms_title, policy_title) in [
+        (&indonesian, "Syarat & ketentuan", "Kebijakan privasi"),
+        (&english, "Terms of service", "Privacy policy"),
+    ] {
+        let items = response["items"].as_array().expect("privacy items");
+        let terms = items
+            .iter()
+            .find(|item| item["key"] == "privacy.terms")
+            .expect("terms document");
+        let policy = items
+            .iter()
+            .find(|item| item["key"] == "privacy.policy")
+            .expect("privacy document");
+
+        assert_eq!(terms["title"], terms_title);
+        assert_eq!(policy["title"], policy_title);
+        assert!(terms["body"].as_str().is_some_and(|body| !body.is_empty()));
+        assert!(policy["body"].as_str().is_some_and(|body| !body.is_empty()));
+        assert!(terms["points"].as_array().is_some_and(|points| !points.is_empty()));
+        assert!(policy["points"].as_array().is_some_and(|points| !points.is_empty()));
+    }
+}

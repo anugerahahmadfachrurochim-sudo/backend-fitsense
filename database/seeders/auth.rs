@@ -4,24 +4,9 @@ pub(super) const PAGE: &str = "auth";
 
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
-        key: "auth_title",
-        id: "Selamat datang kembali",
-        en: "Welcome back",
-    },
-    Entry {
-        key: "auth_subtitle",
-        id: "Masuk untuk melanjutkan perjalanan fitness-mu.",
-        en: "Sign in to continue your fitness journey.",
-    },
-    Entry {
         key: "connecting",
         id: "Menghubungkan...",
         en: "Connecting...",
-    },
-    Entry {
-        key: "terms_notice",
-        id: "Dengan melanjutkan, kamu menyetujui Terms dan Privacy Policy kami.",
-        en: "By continuing, you agree to our Terms and Privacy Policy.",
     },
     Entry {
         key: "google_account_unavailable",

@@ -233,4 +233,14 @@ pub(super) const ENTRIES: &[Entry] = &[
         id: "Lengkapi profil untuk mendapatkan rekomendasi yang lebih personal.",
         en: "Complete your profile to get more personal recommendations.",
     },
+    Entry {
+        key: "profile_photo",
+        id: "Foto profil",
+        en: "Profile photo",
+    },
+    Entry {
+        key: "change_photo",
+        id: "Ganti foto profil",
+        en: "Change profile photo",
+    },
 ];

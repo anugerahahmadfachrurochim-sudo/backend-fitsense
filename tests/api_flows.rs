@@ -68,20 +68,23 @@ async fn updating_the_profile_persists_canonical_fields(app: Application) -> lar
             "locale": "id",
             "units": "metric",
             "bio": "Active lifestyle",
+            "avatarUrl": "data:image/png;base64,aGVsbG8=",
         }))
         .await;
     response
         .assert_ok()
         .assert_json_path("fullName", "Anugerah Ahmad Fachrurrochim")
         .assert_json_path("profileCompletion", 100)
-        .assert_json_path("birthDate", "2000-01-01");
+        .assert_json_path("birthDate", "2000-01-01")
+        .assert_json_path("avatarUrl", "data:image/png;base64,aGVsbG8=");
 
     app.get("/api/v1/users/me")
         .token("profile-write-user")
         .await
         .assert_ok()
         .assert_json_path("firstName", "Anugerah")
-        .assert_json_path("goal", "maintain");
+        .assert_json_path("goal", "maintain")
+        .assert_json_path("avatarUrl", "data:image/png;base64,aGVsbG8=");
     Ok(())
 }
 

@@ -27,6 +27,7 @@ pub struct ProfilePayload {
     pub locale: Option<String>,
     pub units: Option<String>,
     pub bio: Option<String>,
+    pub avatar_url: Option<String>,
 }
 
 fn validate_payload(p: &ProfilePayload) -> Result<(), (&'static str, &'static str)> {
@@ -92,6 +93,24 @@ fn validate_payload(p: &ProfilePayload) -> Result<(), (&'static str, &'static st
     {
         return Err(("bio", "validation_bio_length"));
     }
+    if let Some(avatar) = p.avatar_url.as_deref() {
+        let avatar = avatar.trim();
+        if !avatar.is_empty() {
+            let data_uri = [
+                "data:image/png;base64,",
+                "data:image/jpeg;base64,",
+                "data:image/webp;base64,",
+            ]
+            .iter()
+            .any(|prefix| avatar.starts_with(prefix));
+            if !data_uri && !avatar.starts_with("https://") {
+                return Err(("avatarUrl", "validation_avatar_url"));
+            }
+            if avatar.len() > 512_000 {
+                return Err(("avatarUrl", "validation_avatar_size"));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -116,6 +135,7 @@ fn to_input(p: ProfilePayload, fallback_email: Option<String>) -> UserInput {
         locale: p.locale,
         units: p.units,
         bio: p.bio,
+        avatar_url: p.avatar_url,
     }
 }
 
@@ -139,6 +159,7 @@ fn row_to_user(row: &laravel::db::Row) -> Result<User, laravel::Error> {
         locale: row.try_get::<String>("locale").unwrap_or_else(|_| "id".to_string()),
         units: row.try_get::<String>("units").unwrap_or_else(|_| "metric".to_string()),
         bio: row.try_get("bio")?,
+        avatar_url: row.try_get("avatar_url")?,
         profile_completion: row.try_get::<i32>("profile_completion").unwrap_or(0),
         profile_completed_at: row.try_get("profile_completed_at")?,
         last_login_at: row.try_get("last_login_at")?,
@@ -148,18 +169,18 @@ fn row_to_user(row: &laravel::db::Row) -> Result<User, laravel::Error> {
 }
 
 const SHOW_SQL: &str = "SELECT uid,email,email_verified,first_name,middle_name,last_name,full_name,username,\
-birth_place,birth_date::text AS birth_date,gender,height_cm,weight_kg,activity_level,goal,locale,units,bio,\
+birth_place,birth_date::text AS birth_date,gender,height_cm,weight_kg,activity_level,goal,locale,units,bio,avatar_url,\
 profile_completion,profile_completed_at::text AS profile_completed_at,last_login_at::text AS last_login_at,\
 created_at::text AS created_at,updated_at::text AS updated_at FROM users WHERE uid = $1 LIMIT 1";
 
 const UPSERT_SQL: &str = r#"
 INSERT INTO users (
     uid, email, email_verified, first_name, middle_name, last_name, full_name, username,
-    birth_place, birth_date, gender, height_cm, weight_kg, activity_level, goal, locale, units, bio,
+    birth_place, birth_date, gender, height_cm, weight_kg, activity_level, goal, locale, units, bio, avatar_url,
     profile_completion, profile_completed_at, last_login_at, created_at, updated_at
 ) VALUES (
-    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11,$12,$13,$14,$15,$16,$17,$18,$19,
-    $20::timestamptz,$21::timestamptz,NOW(),NOW()
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
+    $21::timestamptz,$22::timestamptz,NOW(),NOW()
 )
 ON CONFLICT (uid) DO UPDATE SET
     email = EXCLUDED.email,
@@ -179,12 +200,13 @@ ON CONFLICT (uid) DO UPDATE SET
     locale = EXCLUDED.locale,
     units = EXCLUDED.units,
     bio = EXCLUDED.bio,
+    avatar_url = EXCLUDED.avatar_url,
     profile_completion = EXCLUDED.profile_completion,
     profile_completed_at = COALESCE(users.profile_completed_at, EXCLUDED.profile_completed_at),
     last_login_at = NOW(),
     updated_at = NOW()
 RETURNING uid,email,email_verified,first_name,middle_name,last_name,full_name,username,
-birth_place,birth_date::text AS birth_date,gender,height_cm,weight_kg,activity_level,goal,locale,units,bio,
+birth_place,birth_date::text AS birth_date,gender,height_cm,weight_kg,activity_level,goal,locale,units,bio,avatar_url,
 profile_completion,profile_completed_at::text AS profile_completed_at,last_login_at::text AS last_login_at,
 created_at::text AS created_at,updated_at::text AS updated_at
 "#;
@@ -281,6 +303,7 @@ pub async fn upsert(request: Request) -> Response {
         .bind(user.locale.clone())
         .bind(user.units.clone())
         .bind(user.bio.clone())
+        .bind(user.avatar_url.clone())
         .bind(user.profile_completion)
         .bind(user.profile_completed_at.clone())
         .bind(user.last_login_at.clone())
